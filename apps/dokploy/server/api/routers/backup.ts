@@ -27,6 +27,7 @@ import {
 import { findDestinationById } from "@dokploy/server/services/destination";
 import { runComposeBackup } from "@dokploy/server/utils/backups/compose";
 import {
+	getRcloneDestinationPath,
 	getS3Credentials,
 	normalizeS3Path,
 } from "@dokploy/server/utils/backups/utils";
@@ -425,7 +426,7 @@ export const backupRouter = createTRPCRouter({
 			try {
 				const destination = await findDestinationById(input.destinationId);
 				const rcloneFlags = getS3Credentials(destination);
-				const bucketPath = `:s3:${destination.bucket}`;
+				const bucketPath = getRcloneDestinationPath(destination, "").replace(/\/$/, "");
 
 				const lastSlashIndex = input.search.lastIndexOf("/");
 				const baseDir =

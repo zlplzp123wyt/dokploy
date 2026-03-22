@@ -59,22 +59,70 @@ export const normalizeS3Path = (prefix: string) => {
 };
 
 export const getS3Credentials = (destination: Destination) => {
-	const { accessKey, secretAccessKey, region, endpoint, provider } =
-		destination;
-	const rcloneFlags = [
-		`--s3-access-key-id="${accessKey}"`,
-		`--s3-secret-access-key="${secretAccessKey}"`,
-		`--s3-region="${region}"`,
-		`--s3-endpoint="${endpoint}"`,
-		"--s3-no-check-bucket",
-		"--s3-force-path-style",
-	];
+	const { destinationType, accessKey, secretAccessKey, region, endpoint, provider } = destination;
 
-	if (provider) {
-		rcloneFlags.unshift(`--s3-provider="${provider}"`);
+	switch (destinationType) {
+		case "s3": {
+			const rcloneFlags = [
+				`--s3-access-key-id="${accessKey}"`,
+				`--s3-secret-access-key="${secretAccessKey}"`,
+				`--s3-region="${region}"`,
+				`--s3-endpoint="${endpoint}"`,
+				"--s3-no-check-bucket",
+				"--s3-force-path-style",
+			];
+			if (provider) {
+				rcloneFlags.unshift(`--s3-provider="${provider}"`);
+			}
+			return rcloneFlags;
+		}
+		case "gdrive": {
+			// Google Drive uses service account or OAuth token stored in credentials field
+			return [];
+		}
+		case "sftp":
+		case "ftp":
+			return [];
+		case "onedrive":
+			return [];
+		default:
+			return [];
 	}
+};
 
-	return rcloneFlags;
+export const getRcloneDestinationPath = (destination: Destination, prefix: string) => {
+	const { destinationType, bucket, host, port, username, password, remotePath, credentials, destinationId } = destination;
+	const normalizedPrefix = normalizeS3Path(prefix);
+
+	switch (destinationType) {
+		case "s3": {
+			const provider = destination.provider || "AWS";
+			const accessKey = destination.accessKey || "";
+			const secretKey = destination.secretAccessKey || "";
+			const region = destination.region || "";
+			const endpoint = destination.endpoint || "";
+			return `:s3,provider=${provider},access_key_id=${accessKey},secret_access_key=${secretKey},endpoint=${endpoint}${region ? `,region=${region}` : ""}:${bucket}/${normalizedPrefix}`;
+		}
+		case "gdrive": {
+			// Use rclone config name for Google Drive
+			const configName = `gdrive_${destinationId}`;
+			return `${configName}:${remotePath || "dokploy-backups"}/${normalizedPrefix}`;
+		}
+		case "sftp": {
+			const sftpPort = port || "22";
+			return `:sftp,host=${host},port=${sftpPort},user=${username},pass=${password}:${remotePath || "/backups"}/${normalizedPrefix}`;
+		}
+		case "ftp": {
+			const ftpPort = port || "21";
+			return `:ftp,host=${host},port=${ftpPort},user=${username},pass=${password}:${remotePath || "/backups"}/${normalizedPrefix}`;
+		}
+		case "onedrive": {
+			const configName = `onedrive_${destinationId}`;
+			return `${configName}:${remotePath || "dokploy-backups"}/${normalizedPrefix}`;
+		}
+		default:
+			return `:s3:${bucket}/${normalizedPrefix}`;
+	}
 };
 
 export const getPostgresBackupCommand = (

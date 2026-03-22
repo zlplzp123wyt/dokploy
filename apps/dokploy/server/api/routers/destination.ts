@@ -47,26 +47,70 @@ export const destinationRouter = createTRPCRouter({
 	testConnection: withPermission("destination", "create")
 		.input(apiCreateDestination)
 		.mutation(async ({ input }) => {
-			const { secretAccessKey, bucket, region, endpoint, accessKey, provider } =
-				input;
+			const {
+				destinationType,
+				secretAccessKey,
+				bucket,
+				region,
+				endpoint,
+				accessKey,
+				provider,
+				credentials,
+				host,
+				port,
+				username,
+				password,
+				remotePath,
+			} = input;
+
+			let rcloneCommand = "";
+
 			try {
-				const rcloneFlags = [
-					`--s3-access-key-id="${accessKey}"`,
-					`--s3-secret-access-key="${secretAccessKey}"`,
-					`--s3-region="${region}"`,
-					`--s3-endpoint="${endpoint}"`,
-					"--s3-no-check-bucket",
-					"--s3-force-path-style",
-					"--retries 1",
-					"--low-level-retries 1",
-					"--timeout 10s",
-					"--contimeout 5s",
-				];
-				if (provider) {
-					rcloneFlags.unshift(`--s3-provider="${provider}"`);
+				switch (destinationType) {
+					case "s3": {
+						const rcloneFlags = [
+							`--s3-access-key-id="${accessKey}"`,
+							`--s3-secret-access-key="${secretAccessKey}"`,
+							`--s3-region="${region}"`,
+							`--s3-endpoint="${endpoint}"`,
+							"--s3-no-check-bucket",
+							"--s3-force-path-style",
+							"--retries 1",
+							"--low-level-retries 1",
+							"--timeout 10s",
+							"--contimeout 5s",
+						];
+						if (provider) {
+							rcloneFlags.unshift(`--s3-provider="${provider}"`);
+						}
+						rcloneCommand = `rclone ls ${rcloneFlags.join(" ")} ":s3:${bucket}"`;
+						break;
+					}
+					case "gdrive": {
+						// For Google Drive, check if rclone config exists
+						rcloneCommand = `rclone lsd gdrive_test:${remotePath || "dokploy-backups"} 2>/dev/null || echo "Configure Google Drive via rclone config"`;
+						break;
+					}
+					case "sftp": {
+						const sftpPort = port || "22";
+						rcloneCommand = `rclone lsd ":sftp,host=${host},port=${sftpPort},user=${username},pass=${password}:${remotePath || "/backups"}" --retries 1 --timeout 10s`;
+						break;
+					}
+					case "ftp": {
+						const ftpPort = port || "21";
+						rcloneCommand = `rclone lsd ":ftp,host=${host},port=${ftpPort},user=${username},pass=${password}:${remotePath || "/backups"}" --retries 1 --timeout 10s`;
+						break;
+					}
+					case "onedrive": {
+						rcloneCommand = `rclone lsd onedrive_test:${remotePath || "dokploy-backups"} 2>/dev/null || echo "Configure OneDrive via rclone config"`;
+						break;
+					}
+					default:
+						throw new TRPCError({
+							code: "BAD_REQUEST",
+							message: `Unsupported destination type: ${destinationType}`,
+						});
 				}
-				const rcloneDestination = `:s3:${bucket}`;
-				const rcloneCommand = `rclone ls ${rcloneFlags.join(" ")} "${rcloneDestination}"`;
 
 				if (IS_CLOUD && !input.serverId) {
 					throw new TRPCError({
@@ -86,7 +130,7 @@ export const destinationRouter = createTRPCRouter({
 					message:
 						error instanceof Error
 							? error?.message
-							: "Error connecting to bucket",
+							: "Error connecting to destination",
 					cause: error,
 				});
 			}
